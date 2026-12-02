@@ -1,0 +1,33 @@
+{% extends "base.html" %}
+{% block title %}{{ title }}{% endblock %}
+
+{% block content %}
+<h1>{{ title }}</h1>
+<form class="card form" method="post">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    {% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
+    <label>Название
+        <input name="name" value="{{ name }}" required>
+    </label>
+    {% if is_dish %}
+        <label>Описание
+            <textarea name="description" rows="3">{{ description }}</textarea>
+        </label>
+        <label>Цена в рублях
+            <input name="price" value="{{ price }}" inputmode="decimal" placeholder="Например, 190,50" required>
+        </label>
+        <label>Категория
+            <select name="category_id" required>
+                <option value="">Выберите категорию</option>
+                {% for category in categories %}
+                    <option value="{{ category.id }}"{% if category.id | string == selected %} selected{% endif %}>{{ category.name }}</option>
+                {% endfor %}
+            </select>
+        </label>
+    {% endif %}
+    <div class="form-actions">
+        <button class="button" type="submit">Сохранить</button>
+        <a class="button secondary" href="{{ url_for('admin') }}">Отмена</a>
+    </div>
+</form>
+{% endblock %}

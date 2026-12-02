@@ -1,0 +1,58 @@
+{% extends "base.html" %}
+{% block title %}Админка{% endblock %}
+
+{% block content %}
+<div class="section-heading">
+    <h1>Админка</h1>
+    <form method="post" action="{{ url_for('logout') }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <button class="button secondary" type="submit">Выйти</button>
+    </form>
+</div>
+
+<section class="card admin-section" aria-labelledby="categories-heading">
+    <div class="section-heading">
+        <h2 id="categories-heading">Категории</h2>
+        <a class="button" href="{{ url_for('category_form') }}">Добавить категорию</a>
+    </div>
+    <ul class="entries">
+        {% for category in categories %}
+            <li>
+                <strong>{{ category.name }}</strong>
+                <a href="{{ url_for('category_form', category_id=category.id) }}">Изменить<span class="sr-only"> категорию {{ category.name }}</span></a>
+            </li>
+        {% else %}
+            <li>Категорий пока нет.</li>
+        {% endfor %}
+    </ul>
+</section>
+
+<section class="card admin-section" aria-labelledby="dishes-heading">
+    <div class="section-heading">
+        <h2 id="dishes-heading">Блюда</h2>
+        <a class="button" href="{{ url_for('dish_form') }}">Добавить блюдо</a>
+    </div>
+    <ul class="entries">
+        {% for dish in dishes %}
+            <li>
+                <div>
+                    <strong>{{ dish.name }}</strong>
+                    <p class="empty">{{ dish.category }} · {{ dish.price | rubles }} ₽</p>
+                </div>
+                <a href="{{ url_for('dish_form', dish_id=dish.id) }}">Изменить<span class="sr-only"> блюдо {{ dish.name }}</span></a>
+            </li>
+        {% else %}
+            <li>Блюд пока нет.</li>
+        {% endfor %}
+    </ul>
+</section>
+
+<section class="card admin-section qr" aria-labelledby="qr-heading">
+    <img src="{{ url_for('menu_qr') }}" width="150" height="150" alt="QR-код публичного меню">
+    <div>
+        <h2 id="qr-heading">QR-код меню</h2>
+        <p>{{ menu_address }}</p>
+        <a href="{{ url_for('menu_qr') }}" download="cafe-menu-qr.png">Скачать PNG</a>
+    </div>
+</section>
+{% endblock %}
