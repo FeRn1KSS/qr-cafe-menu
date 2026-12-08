@@ -87,6 +87,7 @@ p { margin: .55rem 0 0; }
     border-radius: .75rem;
 }
 .price { margin: 0; color: var(--green); font-weight: 750; }
+.unavailable { color: #962923; font-weight: 650; }
 .dish-description, .empty { color: var(--muted); }
 .dish-list .empty, .entries p { margin: 0; }
 

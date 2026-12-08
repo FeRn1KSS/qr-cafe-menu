@@ -16,9 +16,12 @@
             {% for dish in dishes %}
                 <article class="card">
                     <div class="dish-heading">
-                        <h3>{{ dish.name }}</h3>
+                        <h3><a href="{{ url_for('public_dish', dish_id=dish.id) }}">{{ dish.name }}</a></h3>
                         <p class="price">{{ dish.price | rubles }} ₽</p>
                     </div>
+                    {% if dish.unavailable %}
+                        <p class="unavailable">Нет в наличии</p>
+                    {% endif %}
                     {% if dish.description %}
                         <p class="dish-description">{{ dish.description }}</p>
                     {% endif %}

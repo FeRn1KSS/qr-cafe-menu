@@ -13,6 +13,10 @@ CREATE TABLE IF NOT EXISTS dishes (
     price INTEGER NOT NULL CHECK (price >= 0)
 );
 
+CREATE TABLE IF NOT EXISTS dish_stop_list (
+    dish_id INTEGER PRIMARY KEY REFERENCES dishes(id) ON DELETE CASCADE
+);
+
 INSERT OR IGNORE INTO categories (id, name) VALUES
     (1, 'Завтраки'),
     (2, 'Напитки'),

@@ -9,6 +9,7 @@ from functools import wraps
 from getpass import getpass
 from io import BytesIO
 from pathlib import Path
+from urllib.parse import urlsplit
 
 import qrcode
 from flask import (
@@ -17,6 +18,7 @@ from flask import (
 
 
 ROOT = Path(__file__).resolve().parent
+QR_ADDRESS_ERROR = "Укажите корректный адрес меню, начинающийся с http:// или https://."
 app = Flask(__name__)
 app.config.update(
     DATABASE=ROOT / "cafe.sqlite3",
@@ -89,22 +91,58 @@ def menu():
     dishes = []
     if selected:
         dishes = get_db().execute(
-            "SELECT name, description, price FROM dishes WHERE category_id = ? ORDER BY id",
+            """SELECT dishes.id, dishes.name, dishes.description, dishes.price,
+                      dish_stop_list.dish_id IS NOT NULL AS unavailable
+               FROM dishes LEFT JOIN dish_stop_list ON dish_stop_list.dish_id = dishes.id
+               WHERE dishes.category_id = ? ORDER BY dishes.id""",
             (selected["id"],),
         ).fetchall()
 
     return render_template("menu.html", categories=categories, selected=selected, dishes=dishes)
 
 
+@app.get("/menu/dishes/<int:dish_id>")
+def public_dish(dish_id):
+    dish = get_db().execute(
+        """SELECT dishes.*, categories.name AS category,
+                  dish_stop_list.dish_id IS NOT NULL AS unavailable
+           FROM dishes JOIN categories ON categories.id = dishes.category_id
+           LEFT JOIN dish_stop_list ON dish_stop_list.dish_id = dishes.id
+           WHERE dishes.id = ?""",
+        (dish_id,),
+    ).fetchone()
+    if dish is None:
+        abort(404)
+    return render_template("dish.html", dish=dish)
+
+
 def menu_address():
-    public_url = os.environ.get("CAFE_PUBLIC_URL", request.host_url).rstrip("/")
-    return public_url + url_for("menu")
+    base = os.environ.get("CAFE_PUBLIC_URL", request.host_url).strip().rstrip("/")
+    if re.search(r"[\s\\?#\x00-\x1f\x7f]", base):
+        return None
+    try:
+        address = urlsplit(base)
+        hostname = address.hostname
+        if address.port == 0:
+            return None
+        if hostname and not address.netloc.startswith("["):
+            labels = hostname.rstrip(".").encode("idna").decode("ascii").split(".")
+            if not all(re.fullmatch(r"[a-z0-9](?:[a-z0-9-]*[a-z0-9])?", label) for label in labels):
+                return None
+    except ValueError:
+        return None
+    if address.scheme not in ("http", "https") or not hostname or address.username is not None:
+        return None
+    return base + url_for("menu")
 
 
 @app.get("/menu-qr.png")
 def menu_qr():
+    address = menu_address()
+    if address is None:
+        abort(400, QR_ADDRESS_ERROR)
     png = BytesIO()
-    qrcode.make(menu_address()).save(png, format="PNG")
+    qrcode.make(address).save(png, format="PNG")
     png.seek(0)
     return send_file(png, mimetype="image/png", download_name="cafe-menu-qr.png")
 
@@ -149,13 +187,33 @@ def logout():
 @admin_required
 def admin():
     dishes = get_db().execute(
-        """SELECT dishes.id, dishes.name, dishes.price, categories.name AS category
+        """SELECT dishes.id, dishes.name, dishes.price, categories.name AS category,
+                  dish_stop_list.dish_id IS NOT NULL AS unavailable
            FROM dishes JOIN categories ON categories.id = dishes.category_id
+           LEFT JOIN dish_stop_list ON dish_stop_list.dish_id = dishes.id
            ORDER BY categories.id, dishes.id"""
     ).fetchall()
     return render_template(
-        "admin.html", categories=get_categories(), dishes=dishes, menu_address=menu_address()
+        "admin.html", categories=get_categories(), dishes=dishes, menu_address=menu_address(),
+        qr_error=QR_ADDRESS_ERROR,
     )
+
+
+@app.post("/admin/dishes/<int:dish_id>/availability")
+@admin_required
+def dish_availability(dish_id):
+    db = get_db()
+    unavailable = request.form.get("unavailable")
+    if unavailable not in ("0", "1"):
+        abort(400)
+    with db:
+        if db.execute("SELECT id FROM dishes WHERE id = ?", (dish_id,)).fetchone() is None:
+            abort(404)
+        if unavailable == "1":
+            db.execute("INSERT OR IGNORE INTO dish_stop_list (dish_id) VALUES (?)", (dish_id,))
+        else:
+            db.execute("DELETE FROM dish_stop_list WHERE dish_id = ?", (dish_id,))
+    return redirect(url_for("admin", _anchor="dish-" + str(dish_id)), code=303)
 
 
 @app.route("/admin/categories/new", methods=["GET", "POST"])

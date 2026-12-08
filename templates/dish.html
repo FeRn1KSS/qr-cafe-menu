@@ -1,0 +1,16 @@
+{% extends "base.html" %}
+{% block title %}{{ dish.name }}{% endblock %}
+
+{% block content %}
+<h1>{{ dish.name }}</h1>
+<article class="card">
+    <p class="price">{{ dish.price | rubles }} ₽</p>
+    {% if dish.unavailable %}
+        <p class="unavailable">Нет в наличии</p>
+    {% endif %}
+    {% if dish.description %}
+        <p class="dish-description">{{ dish.description }}</p>
+    {% endif %}
+</article>
+<p><a href="{{ url_for('menu', category=dish.category_id) }}">Назад в категорию «{{ dish.category }}»</a></p>
+{% endblock %}

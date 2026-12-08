@@ -34,12 +34,26 @@
     </div>
     <ul class="entries">
         {% for dish in dishes %}
-            <li>
+            <li id="dish-{{ dish.id }}">
                 <div>
                     <strong>{{ dish.name }}</strong>
                     <p class="empty">{{ dish.category }} · {{ dish.price | rubles }} ₽</p>
+                    {% if dish.unavailable %}
+                        <p class="unavailable">Нет в наличии</p>
+                    {% endif %}
                 </div>
-                <a href="{{ url_for('dish_form', dish_id=dish.id) }}">Изменить<span class="sr-only"> блюдо {{ dish.name }}</span></a>
+                <div class="form-actions">
+                    <a href="{{ url_for('dish_form', dish_id=dish.id) }}">Изменить<span class="sr-only"> блюдо {{ dish.name }}</span></a>
+                    <form method="post" action="{{ url_for('dish_availability', dish_id=dish.id) }}">
+                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                        <input type="hidden" name="unavailable" value="{{ 0 if dish.unavailable else 1 }}">
+                        {% if dish.unavailable %}
+                            <button class="button secondary" type="submit">Вернуть в продажу<span class="sr-only"> — {{ dish.name }}</span></button>
+                        {% else %}
+                            <button class="button secondary" type="submit">В стоп-лист<span class="sr-only"> — {{ dish.name }}</span></button>
+                        {% endif %}
+                    </form>
+                </div>
             </li>
         {% else %}
             <li>Блюд пока нет.</li>
@@ -48,11 +62,17 @@
 </section>
 
 <section class="card admin-section qr" aria-labelledby="qr-heading">
-    <img src="{{ url_for('menu_qr') }}" width="150" height="150" alt="QR-код публичного меню">
+    {% if menu_address %}
+        <img src="{{ url_for('menu_qr') }}" width="150" height="150" alt="QR-код публичного меню">
+    {% endif %}
     <div>
         <h2 id="qr-heading">QR-код меню</h2>
-        <p>{{ menu_address }}</p>
-        <a href="{{ url_for('menu_qr') }}" download="cafe-menu-qr.png">Скачать PNG</a>
+        {% if menu_address %}
+            <p>{{ menu_address }}</p>
+            <a href="{{ url_for('menu_qr') }}" download="cafe-menu-qr.png">Скачать PNG</a>
+        {% else %}
+            <p class="error" role="alert">{{ qr_error }}</p>
+        {% endif %}
     </div>
 </section>
 {% endblock %}
