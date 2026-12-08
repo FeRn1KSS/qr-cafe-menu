@@ -88,6 +88,22 @@ p { margin: .55rem 0 0; }
 }
 .price { margin: 0; color: var(--green); font-weight: 750; }
 .unavailable { color: #962923; font-weight: 650; }
+.language, .admin-links, .search { display: flex; flex-wrap: wrap; gap: .65rem; margin-bottom: 1rem; }
+.language [aria-current] { color: var(--ink); font-weight: 750; }
+.search input, .stats-filter input {
+    max-width: 100%;
+    padding: .5rem;
+    border: 1px solid #829688;
+    border-radius: .45rem;
+    font: inherit;
+}
+.search input { flex: 1 1 12rem; min-width: 0; }
+.dish-photo { display: block; width: auto; height: auto; max-width: 100%; max-height: 340px; margin-bottom: 1rem; }
+.photo-placeholder { padding: 1.15rem; background: var(--paper); color: var(--muted); margin-bottom: 1rem; }
+.dish-section, .contacts { margin-top: 1rem; }
+.stats-table { width: 100%; border-collapse: collapse; margin-top: .65rem; }
+.stats-table th, .stats-table td { padding: .4rem; border-bottom: 1px solid var(--border); text-align: left; }
+.stats-table th:last-child, .stats-table td:last-child { text-align: right; }
 .dish-description, .empty { color: var(--muted); }
 .dish-list .empty, .entries p { margin: 0; }
 

@@ -1,37 +1,61 @@
 {% extends "base.html" %}
+{% block title %}{{ 'Menu' if lang == 'en' else 'Меню' }}{% endblock %}
 
 {% block content %}
-<h1>Меню кафе</h1>
+<div class="section-heading">
+    <h1>{{ 'Café menu' if lang == 'en' else 'Меню кафе' }}</h1>
+    <nav class="language" aria-label="Язык меню / Menu language">
+        <a href="{{ url_for('menu', category=selected.id if not search and selected else None, q=search or None) }}" {% if lang == 'ru' %}aria-current="true"{% endif %}>Русский</a>
+        <a href="{{ url_for('menu', lang='en', category=selected.id if not search and selected else None, q=search or None) }}" {% if lang == 'en' %}aria-current="true"{% endif %}>English</a>
+    </nav>
+</div>
+<form class="search" action="{{ url_for('menu') }}">
+    {% if lang == 'en' %}<input type="hidden" name="lang" value="en">{% endif %}
+    <label class="sr-only" for="dish-search">{{ 'Dish name' if lang == 'en' else 'Название блюда' }}</label>
+    <input id="dish-search" name="q" type="search" value="{{ search }}" placeholder="{{ 'Search dishes' if lang == 'en' else 'Поиск блюд' }}">
+    <button class="button secondary">{{ 'Search' if lang == 'en' else 'Найти' }}</button>
+</form>
 
 {% if categories %}
-    <nav class="categories" aria-label="Категории меню">
+    <nav class="categories" aria-label="{{ 'Menu categories' if lang == 'en' else 'Категории меню' }}">
         {% for category in categories %}
-            <a href="{{ url_for('menu', category=category.id) }}"{% if category.id == selected.id %} aria-current="page"{% endif %}>{{ category.name }}</a>
+            <a href="{{ url_for('menu', category=category.id, lang=lang if lang == 'en' else None) }}"{% if not search and category.id == selected.id %} aria-current="page"{% endif %}>{{ category.name }}</a>
         {% endfor %}
     </nav>
+{% endif %}
 
+{% if search or selected %}
     <section aria-labelledby="selected-category">
-        <h2 id="selected-category">{{ selected.name }}</h2>
+        <h2 id="selected-category">{{ ('Search results' if lang == 'en' else 'Результаты поиска') if search else selected.name }}</h2>
         <div class="dish-list">
             {% for dish in dishes %}
                 <article class="card">
                     <div class="dish-heading">
-                        <h3><a href="{{ url_for('public_dish', dish_id=dish.id) }}">{{ dish.name }}</a></h3>
+                        <h3><a href="{{ url_for('public_dish', dish_id=dish.id, lang=lang if lang == 'en' else None) }}">{{ (dish.name_en if lang == 'en' else '') or dish.name }}</a></h3>
                         <p class="price">{{ dish.price | rubles }} ₽</p>
                     </div>
                     {% if dish.unavailable %}
-                        <p class="unavailable">Нет в наличии</p>
+                        <p class="unavailable">{{ 'Unavailable' if lang == 'en' else 'Нет в наличии' }}</p>
                     {% endif %}
-                    {% if dish.description %}
-                        <p class="dish-description">{{ dish.description }}</p>
+                    {% set description = (dish.description_en if lang == 'en' else '') or dish.description %}
+                    {% if description %}
+                        <p class="dish-description">{{ description }}</p>
                     {% endif %}
                 </article>
             {% else %}
-                <p class="card empty">В этой категории пока нет блюд</p>
+                <p class="card empty">{{ ('Nothing found' if lang == 'en' else 'Ничего не найдено') if search else ('No dishes in this category' if lang == 'en' else 'В этой категории пока нет блюд') }}</p>
             {% endfor %}
         </div>
     </section>
 {% else %}
-    <p class="card empty">Меню пока пусто.</p>
+    <p class="card empty">{{ 'The menu is empty.' if lang == 'en' else 'Меню пока пусто.' }}</p>
+{% endif %}
+{% if contact and (contact.address or contact.phone or contact.hours) %}
+    <section class="card contacts" aria-labelledby="contact-heading">
+        <h2 id="contact-heading">{{ 'Contact us' if lang == 'en' else 'Контакты кафе' }}</h2>
+        {% if contact.address %}<p>{{ 'Address' if lang == 'en' else 'Адрес' }} — {{ contact.address }}</p>{% endif %}
+        {% if contact.phone %}<p>{{ 'Phone' if lang == 'en' else 'Телефон' }} — {{ contact.phone }}</p>{% endif %}
+        {% if contact.hours %}<p>{{ 'Opening hours' if lang == 'en' else 'Часы работы' }} — {{ contact.hours }}</p>{% endif %}
+    </section>
 {% endif %}
 {% endblock %}

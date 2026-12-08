@@ -1,16 +1,43 @@
 {% extends "base.html" %}
-{% block title %}{{ dish.name }}{% endblock %}
+{% set dish_name = (dish.name_en if lang == 'en' else '') or dish.name %}
+{% set dish_description = (dish.description_en if lang == 'en' else '') or dish.description %}
+{% block title %}{{ dish_name }}{% endblock %}
 
 {% block content %}
-<h1>{{ dish.name }}</h1>
+<div class="section-heading">
+    <h1>{{ dish_name }}</h1>
+    <nav class="language" aria-label="Язык меню / Menu language">
+        <a href="{{ url_for('public_dish', dish_id=dish.id) }}" {% if lang == 'ru' %}aria-current="true"{% endif %}>Русский</a>
+        <a href="{{ url_for('public_dish', dish_id=dish.id, lang='en') }}" {% if lang == 'en' %}aria-current="true"{% endif %}>English</a>
+    </nav>
+</div>
 <article class="card">
+    {% if dish.has_photo %}
+        <img class="dish-photo" src="{{ url_for('dish_photo', dish_id=dish.id) }}" alt="{{ dish_name }}">
+    {% else %}
+        <div class="photo-placeholder">{{ 'No photo yet' if lang == 'en' else 'Фото пока нет' }}</div>
+    {% endif %}
     <p class="price">{{ dish.price | rubles }} ₽</p>
     {% if dish.unavailable %}
-        <p class="unavailable">Нет в наличии</p>
+        <p class="unavailable">{{ 'Unavailable' if lang == 'en' else 'Нет в наличии' }}</p>
     {% endif %}
-    {% if dish.description %}
-        <p class="dish-description">{{ dish.description }}</p>
+    {% if dish_description %}
+        <p class="dish-description">{{ dish_description }}</p>
+    {% endif %}
+    {% if dish.ingredients %}
+        <section class="dish-section">
+            <h2>{{ 'Ingredients' if lang == 'en' else 'Состав' }}</h2>
+            <p>{{ dish.ingredients }}</p>
+        </section>
+    {% endif %}
+    {% if options %}
+        <section class="dish-section">
+            <h2>{{ 'Extras' if lang == 'en' else 'Добавки' }}</h2>
+            <ul class="entries">
+                {% for option in options %}<li>{{ option.name }} <span>+{{ option.price | rubles }} ₽</span></li>{% endfor %}
+            </ul>
+        </section>
     {% endif %}
 </article>
-<p><a href="{{ url_for('menu', category=dish.category_id) }}">Назад в категорию «{{ dish.category }}»</a></p>
+<p><a href="{{ url_for('menu', category=dish.category_id, lang=lang if lang == 'en' else None) }}">{{ 'Back to category' if lang == 'en' else 'Назад в категорию' }} «{{ dish.category }}»</a></p>
 {% endblock %}

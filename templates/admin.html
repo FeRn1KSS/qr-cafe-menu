@@ -9,6 +9,10 @@
         <button class="button secondary" type="submit">Выйти</button>
     </form>
 </div>
+<nav class="admin-links" aria-label="Разделы управления">
+    <a class="button secondary" href="{{ url_for('stats') }}">Статистика</a>
+    <a class="button secondary" href="{{ url_for('contact_form') }}">Контакты кафе</a>
+</nav>
 
 <section class="card admin-section" aria-labelledby="categories-heading">
     <div class="section-heading">
@@ -44,6 +48,8 @@
                 </div>
                 <div class="form-actions">
                     <a href="{{ url_for('dish_form', dish_id=dish.id) }}">Изменить<span class="sr-only"> блюдо {{ dish.name }}</span></a>
+                    <a href="{{ url_for('modifiers', dish_id=dish.id) }}">Добавки<span class="sr-only"> — {{ dish.name }}</span></a>
+                    <a href="{{ url_for('dish_delete', dish_id=dish.id) }}">Удалить<span class="sr-only"> блюдо {{ dish.name }}</span></a>
                     <form method="post" action="{{ url_for('dish_availability', dish_id=dish.id) }}">
                         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                         <input type="hidden" name="unavailable" value="{{ 0 if dish.unavailable else 1 }}">

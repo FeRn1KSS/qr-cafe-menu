@@ -1,0 +1,32 @@
+{% extends "base.html" %}
+{% block title %}Добавки{% endblock %}
+{% block content %}
+<h1>Добавки — {{ dish.name }}</h1>
+<section class="card admin-section">
+    <h2>Текущие добавки</h2>
+    <ul class="entries">
+        {% for option in options %}
+            <li>{{ option.name }} · +{{ option.price | rubles }} ₽
+                <a href="{{ url_for('modifiers', dish_id=dish.id, modifier_id=option.id) }}">Изменить<span class="sr-only"> — {{ option.name }}</span></a>
+            </li>
+        {% else %}
+            <li>Добавок пока нет.</li>
+        {% endfor %}
+    </ul>
+</section>
+<form class="card form" method="post">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <h2>{{ 'Изменить добавку' if selected else 'Новая добавка' }}</h2>
+    {% if error %}<p role="alert" class="error">{{ error }}</p>{% endif %}
+    <label>Название <input name="name" value="{{ name }}" required></label>
+    <label>Доплата в рублях <input name="price" value="{{ price }}" inputmode="decimal" required></label>
+    <div class="form-actions">
+        <button type="submit" class="button">Сохранить</button>
+        {% if selected %}
+            <button type="submit" class="button secondary" name="action" value="delete" formnovalidate>Удалить добавку</button>
+            <a href="{{ url_for('modifiers', dish_id=dish.id) }}">Отмена</a>
+        {% endif %}
+    </div>
+</form>
+<p><a href="{{ url_for('admin', _anchor='dish-' ~ dish.id) }}">Назад в админку</a></p>
+{% endblock %}

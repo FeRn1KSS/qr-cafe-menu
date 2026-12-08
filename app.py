@@ -1,30 +1,43 @@
 import argparse
+import csv
 import hmac
 import os
 import re
 import secrets
 import sqlite3
+from datetime import date
 from decimal import Decimal
 from functools import wraps
 from getpass import getpass
-from io import BytesIO
+from io import BytesIO, StringIO
 from pathlib import Path
 from urllib.parse import urlsplit
 
 import qrcode
 from flask import (
-    Flask, abort, g, redirect, render_template, request, send_file, session, url_for,
+    Flask, Response, abort, g, redirect, render_template, request, send_file, session, url_for,
 )
+from PIL import Image, ImageOps
 
 
 ROOT = Path(__file__).resolve().parent
 QR_ADDRESS_ERROR = "Укажите корректный адрес меню, начинающийся с http:// или https://."
+DISH_QUERY = """
+    SELECT dishes.*, categories.name AS category, dish_details.ingredients,
+           dish_details.name_en, dish_details.description_en,
+           dish_details.photo IS NOT NULL AS has_photo,
+           dish_stop_list.dish_id IS NOT NULL AS unavailable
+    FROM dishes JOIN categories ON categories.id = dishes.category_id
+    LEFT JOIN dish_stop_list ON dish_stop_list.dish_id = dishes.id
+    LEFT JOIN dish_details ON dish_details.dish_id = dishes.id
+"""
 app = Flask(__name__)
 app.config.update(
     DATABASE=ROOT / "cafe.sqlite3",
     ADMIN_PASSWORD=os.environ.get("CAFE_ADMIN_PASSWORD"),
     SECRET_KEY=secrets.token_hex(32),
     SESSION_COOKIE_SAMESITE="Lax",
+    MAX_CONTENT_LENGTH=7 * 1024 * 1024,
 )
 
 
@@ -68,12 +81,65 @@ def rubles(kopecks):
     return f"{whole},{fraction:02d}" if fraction else str(whole)
 
 
+def parse_price(value):
+    if not re.fullmatch(r"[0-9]{1,9}([,.][0-9]{1,2})?", value):
+        return None
+    return int(Decimal(value.replace(",", ".")) * 100)
+
+
+def prepare_photo(file):
+    with Image.open(file.stream) as image:
+        image_format = image.format
+        if image_format not in ("JPEG", "PNG") or image.width * image.height > 15_000_000:
+            raise ValueError("Invalid photo")
+        resized = ImageOps.exif_transpose(image)
+        resized.thumbnail((1200, 1000))
+        data = BytesIO()
+        resized.convert("RGB" if image_format == "JPEG" else "RGBA").save(data, format=image_format)
+    return data.getvalue(), "image/jpeg" if image_format == "JPEG" else "image/png"
+
+
 def get_categories():
     return get_db().execute("SELECT id, name FROM categories ORDER BY id").fetchall()
 
 
 def find_category(categories, value):
     return next((row for row in categories if str(row["id"]) == value), None)
+
+
+def find_dish(dish_id):
+    dish = get_db().execute(DISH_QUERY + " WHERE dishes.id = ?", (dish_id,)).fetchone()
+    if dish is None:
+        abort(404)
+    return dish
+
+
+def get_contact():
+    return get_db().execute("SELECT address, phone, hours FROM cafe_contact WHERE id = 1").fetchone()
+
+
+def menu_language():
+    return "en" if request.args.get("lang") == "en" else "ru"
+
+
+def record_view(dish_id=None):
+    if request.method != "GET":
+        return
+    db = get_db()
+    today = date.today().isoformat()
+    with db:
+        if dish_id is None:
+            db.execute(
+                """INSERT INTO menu_views (day, views) VALUES (?, 1)
+                   ON CONFLICT(day) DO UPDATE SET views = views + 1""",
+                (today,),
+            )
+        else:
+            db.execute(
+                """INSERT INTO dish_views (dish_id, day, views) VALUES (?, ?, 1)
+                   ON CONFLICT(dish_id, day) DO UPDATE SET views = views + 1""",
+                (dish_id, today),
+            )
 
 
 @app.get("/")
@@ -89,31 +155,43 @@ def menu():
             abort(404)
 
     dishes = []
-    if selected:
+    lang = menu_language()
+    search = request.args.get("q", "").strip()
+    if search:
+        needle = search.casefold()
+        dishes = [
+            dish for dish in get_db().execute(DISH_QUERY + " ORDER BY dishes.id")
+            if needle in ((dish["name_en"] if lang == "en" else None) or dish["name"]).casefold()
+        ]
+    elif selected:
         dishes = get_db().execute(
-            """SELECT dishes.id, dishes.name, dishes.description, dishes.price,
-                      dish_stop_list.dish_id IS NOT NULL AS unavailable
-               FROM dishes LEFT JOIN dish_stop_list ON dish_stop_list.dish_id = dishes.id
-               WHERE dishes.category_id = ? ORDER BY dishes.id""",
+            DISH_QUERY + " WHERE dishes.category_id = ? ORDER BY dishes.id",
             (selected["id"],),
         ).fetchall()
 
-    return render_template("menu.html", categories=categories, selected=selected, dishes=dishes)
+    record_view()
+    return render_template("menu.html", categories=categories, selected=selected, dishes=dishes,
+                           lang=lang, search=search, contact=get_contact())
 
 
 @app.get("/menu/dishes/<int:dish_id>")
 def public_dish(dish_id):
-    dish = get_db().execute(
-        """SELECT dishes.*, categories.name AS category,
-                  dish_stop_list.dish_id IS NOT NULL AS unavailable
-           FROM dishes JOIN categories ON categories.id = dishes.category_id
-           LEFT JOIN dish_stop_list ON dish_stop_list.dish_id = dishes.id
-           WHERE dishes.id = ?""",
+    dish = find_dish(dish_id)
+    options = get_db().execute(
+        "SELECT name, price FROM modifiers WHERE dish_id = ? ORDER BY id",
         (dish_id,),
-    ).fetchone()
-    if dish is None:
+    ).fetchall()
+    record_view(dish_id)
+    return render_template("dish.html", dish=dish, options=options, lang=menu_language())
+
+
+@app.get("/menu/dishes/<int:dish_id>/photo")
+def dish_photo(dish_id):
+    photo = get_db().execute("SELECT photo, photo_type FROM dish_details WHERE dish_id = ?", (dish_id,)).fetchone()
+    if photo is None or photo["photo"] is None:
         abort(404)
-    return render_template("dish.html", dish=dish)
+    return Response(photo["photo"], mimetype=photo["photo_type"],
+                    headers={"X-Content-Type-Options": "nosniff", "Cache-Control": "no-store"})
 
 
 def menu_address():
@@ -250,17 +328,14 @@ def category_form(category_id=None):
 @admin_required
 def dish_form(dish_id=None):
     db = get_db()
-    dish = None
-    if dish_id is not None:
-        dish = db.execute("SELECT * FROM dishes WHERE id = ?", (dish_id,)).fetchone()
-        if dish is None:
-            abort(404)
-
+    dish = find_dish(dish_id) if dish_id is not None else None
     categories = get_categories()
     name = dish["name"] if dish else ""
     description = dish["description"] if dish else ""
     price = rubles(dish["price"]) if dish else ""
     selected = str(dish["category_id"]) if dish else ""
+    fields = ("ingredients", "name_en", "description_en")
+    details = {key: (dish[key] or "") if dish else "" for key in fields}
     error = None
 
     if request.method == "POST":
@@ -269,34 +344,174 @@ def dish_form(dish_id=None):
         price = request.form.get("price", "").strip()
         selected = request.form.get("category_id", "")
         category = find_category(categories, selected)
+        details = {key: request.form.get(key, "").strip() for key in fields}
+        upload = request.files.get("photo")
+        photo = None
+        kopecks = parse_price(price)
 
         if not name:
             error = "Введите название блюда."
         elif category is None:
             error = "Выберите категорию."
-        elif not re.fullmatch(r"[0-9]{1,9}([,.][0-9]{1,2})?", price):
+        elif kopecks is None:
             error = "Укажите неотрицательную цену в рублях. Например, 190 или 190,50."
-        else:
-            kopecks = int(Decimal(price.replace(",", ".")) * 100)
+        elif upload and upload.filename:
+            try:
+                photo = prepare_photo(upload)
+            except (OSError, ValueError, Image.DecompressionBombError):
+                error = "Не удалось загрузить фото. Выберите действительное изображение JPG или PNG."
+        if not error:
             values = (name, description, kopecks, category["id"])
             with db:
                 if dish_id is None:
-                    db.execute(
+                    dish_id = db.execute(
                         "INSERT INTO dishes (name, description, price, category_id) VALUES (?, ?, ?, ?)",
                         values,
-                    )
+                    ).lastrowid
                 else:
-                    db.execute(
+                    updated = db.execute(
                         "UPDATE dishes SET name = ?, description = ?, price = ?, category_id = ? WHERE id = ?",
                         (*values, dish_id),
                     )
+                    if not updated.rowcount:
+                        abort(404)
+                db.execute(
+                    """INSERT INTO dish_details (dish_id, ingredients, name_en, description_en)
+                       VALUES (?, ?, ?, ?)
+                       ON CONFLICT(dish_id) DO UPDATE SET ingredients = excluded.ingredients,
+                           name_en = excluded.name_en, description_en = excluded.description_en""",
+                    (dish_id, *details.values()),
+                )
+                if photo:
+                    db.execute("UPDATE dish_details SET photo = ?, photo_type = ? WHERE dish_id = ?", (*photo, dish_id))
             return redirect(url_for("admin"))
 
     title = "Изменить блюдо" if dish else "Добавить блюдо"
     return render_template(
         "edit.html", title=title, name=name, error=error, is_dish=True,
         description=description, price=price, categories=categories, selected=selected,
+        dish=dish, details=details,
     )
+
+
+@app.route("/admin/dishes/<int:dish_id>/delete", methods=["GET", "POST"])
+@admin_required
+def dish_delete(dish_id):
+    dish = find_dish(dish_id)
+    if request.method == "POST":
+        db = get_db()
+        with db:
+            db.execute("DELETE FROM dishes WHERE id = ?", (dish_id,))
+        return redirect(url_for("admin"), code=303)
+    return render_template("delete.html", dish=dish)
+
+
+@app.route("/admin/dishes/<int:dish_id>/modifiers", methods=["GET", "POST"])
+@app.route("/admin/dishes/<int:dish_id>/modifiers/<int:modifier_id>", methods=["GET", "POST"])
+@admin_required
+def modifiers(dish_id, modifier_id=None):
+    db = get_db()
+    dish = find_dish(dish_id)
+    options = db.execute("SELECT id, name, price FROM modifiers WHERE dish_id = ? ORDER BY id", (dish_id,)).fetchall()
+    selected = None
+    if modifier_id is not None:
+        selected = next((option for option in options if option["id"] == modifier_id), None)
+        if selected is None:
+            abort(404)
+
+    name = selected["name"] if selected else ""
+    price = rubles(selected["price"]) if selected else ""
+    error = None
+    if request.method == "POST":
+        if selected and request.form.get("action") == "delete":
+            with db:
+                db.execute("DELETE FROM modifiers WHERE id = ? AND dish_id = ?", (modifier_id, dish_id))
+            return redirect(url_for("modifiers", dish_id=dish_id), code=303)
+        name = request.form.get("name", "").strip()
+        price = request.form.get("price", "").strip()
+        cost = parse_price(price)
+        if not name or cost is None:
+            error = "Введите название и неотрицательную доплату."
+        else:
+            with db:
+                if selected:
+                    db.execute("UPDATE modifiers SET name = ?, price = ? WHERE id = ? AND dish_id = ?",
+                               (name, cost, modifier_id, dish_id))
+                else:
+                    db.execute("INSERT INTO modifiers (dish_id, name, price) VALUES (?, ?, ?)", (dish_id, name, cost))
+            return redirect(url_for("modifiers", dish_id=dish_id), code=303)
+    return render_template("modifiers.html", dish=dish, options=options, selected=selected,
+                           name=name, price=price, error=error)
+
+
+@app.route("/admin/contact", methods=["GET", "POST"])
+@admin_required
+def contact_form():
+    if request.method == "POST":
+        entries = [request.form.get(key, "").strip() for key in ("address", "phone", "hours")]
+        db = get_db()
+        with db:
+            db.execute(
+                """INSERT INTO cafe_contact (id, address, phone, hours) VALUES (1, ?, ?, ?)
+                   ON CONFLICT(id) DO UPDATE SET address = excluded.address,
+                       phone = excluded.phone, hours = excluded.hours""", entries,
+            )
+        return redirect(url_for("admin"), code=303)
+    return render_template("contact.html", contact=get_contact())
+
+
+def stats_period():
+    start = request.args.get("start", "")
+    end = request.args.get("end", "")
+    try:
+        for value in (start, end):
+            if value and date.fromisoformat(value).isoformat() != value:
+                raise ValueError
+    except ValueError:
+        return start, end, "Укажите даты в формате ГГГГ-ММ-ДД."
+    if start and end and start > end:
+        return start, end, "Начальная дата позже конечной. Фильтр не применён."
+    return start, end, None
+
+
+def get_stats(start, end):
+    db = get_db()
+    params = (start or "0000-01-01", end or "9999-12-31")
+    total = db.execute("SELECT COALESCE(SUM(views), 0) FROM menu_views WHERE day BETWEEN ? AND ?", params).fetchone()[0]
+    dishes = db.execute(
+        """SELECT dishes.name, COALESCE(SUM(dish_views.views), 0) AS views
+           FROM dishes LEFT JOIN dish_views ON dishes.id = dish_views.dish_id
+               AND dish_views.day BETWEEN ? AND ?
+           GROUP BY dishes.id ORDER BY dishes.id""", params,
+    ).fetchall()
+    return total, dishes
+
+
+@app.get("/admin/stats")
+@admin_required
+def stats():
+    start, end, error = stats_period()
+    total, dishes = get_stats("", "") if error else get_stats(start, end)
+    return render_template("stats.html", start=start, end=end, total=total, dishes=dishes, error=error)
+
+
+@app.get("/admin/stats.csv")
+@admin_required
+def stats_csv():
+    start, end, error = stats_period()
+    if error:
+        abort(400, error)
+    _, dishes = get_stats(start, end)
+    content = StringIO()
+    rows = csv.writer(content)
+    rows.writerow(("Блюдо", "Просмотры"))
+    for dish in dishes:
+        name = dish["name"]
+        if name.startswith(("=", "+", "-", "@", "\t", "\r", "\n")):
+            name = "'" + name
+        rows.writerow((name, dish["views"]))
+    return send_file(BytesIO(content.getvalue().encode("utf-8-sig")), mimetype="text/csv",
+                     as_attachment=True, download_name="cafe-views.csv")
 
 
 @app.errorhandler(400)

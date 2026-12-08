@@ -3,7 +3,7 @@
 
 {% block content %}
 <h1>{{ title }}</h1>
-<form class="card form" method="post">
+<form class="card form" method="post"{% if is_dish %} enctype="multipart/form-data"{% endif %}>
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     {% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
     <label>Название
@@ -24,6 +24,22 @@
                 {% endfor %}
             </select>
         </label>
+        <details open>
+            <summary>Фото, состав и перевод</summary>
+            <div class="form dish-section">
+                {% if dish and dish.has_photo %}<img class="dish-photo" src="{{ url_for('dish_photo', dish_id=dish.id) }}" alt="Текущее фото">{% endif %}
+                <label>Фотография JPG или PNG
+                    <input type="file" name="photo" accept="image/jpeg,image/png">
+                </label>
+                <label>Состав
+                    <textarea name="ingredients" rows="2">{{ details.ingredients }}</textarea>
+                </label>
+                <label>Название на английском <input name="name_en" value="{{ details.name_en }}"></label>
+                <label>Описание на английском
+                    <textarea name="description_en" rows="2">{{ details.description_en }}</textarea>
+                </label>
+            </div>
+        </details>
     {% endif %}
     <div class="form-actions">
         <button class="button" type="submit">Сохранить</button>

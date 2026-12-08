@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+{% block title %}Контакты кафе{% endblock %}
+{% block content %}
+<h1>Контакты кафе</h1>
+<form class="card form" method="post">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <label>Адрес <input name="address" value="{{ contact.address if contact else '' }}"></label>
+    <label>Телефон <input type="tel" name="phone" value="{{ contact.phone if contact else '' }}"></label>
+    <label>Часы работы <input name="hours" value="{{ contact.hours if contact else '' }}"></label>
+    <div class="form-actions">
+        <button type="submit" class="button">Сохранить</button>
+        <a href="{{ url_for('admin') }}">Отмена</a>
+    </div>
+</form>
+{% endblock %}

@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="ru">
+<html lang="{{ lang|default('ru') }}">
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -9,11 +9,11 @@
 <body>
     <header class="site-header">
         <div class="wrap header-inner">
-            <a class="brand" href="{{ url_for('menu') }}">Кафе · Меню</a>
+            <a class="brand" href="{{ url_for('menu', lang=lang if lang == 'en' else None) }}">{{ 'Café · Menu' if lang == 'en' else 'Кафе · Меню' }}</a>
             {% if session.get('is_admin') %}
                 <a class="account" href="{{ url_for('admin') }}">Админка</a>
             {% else %}
-                <a class="account" href="{{ url_for('login') }}">Вход для персонала</a>
+                <a class="account" href="{{ url_for('login') }}">{{ 'Staff sign-in' if lang == 'en' else 'Вход для персонала' }}</a>
             {% endif %}
         </div>
     </header>
